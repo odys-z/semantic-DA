@@ -1783,7 +1783,9 @@ public class DASemantics {
 
 		/**
 		 * <p>On updating external files' handler.</p>
-		 * <p>This method only moves the file with new uri &amp; client name, applying the semantics predefined as:<br>
+		 * <p>This method only moves the file to the new folder, when the sub folders' fields are updated. The
+		 * file's name in the uri is never changed: updating the client name only changes the name shown.
+		 * The semantics is predefined as:<br>
 		 * AS all files are treated as binary file, no file can be modified, only delete then create it makes sense.</p>
 		 * <p>Client should avoid updating an external file while handling business logics.</p>
 		 * <p><b>NOTE:</b><br>This can be changed in the future.</p>
@@ -1808,42 +1810,27 @@ public class DASemantics {
 				if (touch) {
 					// String oldUri = row.get(cols.get(args[ixUri]))[1].toString();
 					String[] oldUriPk = selectUriPk(stx, updt, updt.where(), usr);
-					String oldName = FilenameUtils.getName(oldUriPk[0]);
+					String pk = oldUriPk[1];
 
-					ExtFileUpdatev2 f = new ExtFileUpdatev2(oldUriPk[1], oldUriPk[1], oldName)
+					// Only the folders are changed. The file's name is kept, even if the record is renamed,
+					// without "pk ", which is added by ExtFilePaths.
+					String fname = FilenameUtils.getName(oldUriPk[0]);
+					if (eq(fname, pk))
+						fname = null;
+					else if (fname != null && fname.startsWith(pk + " "))
+						// Remove id prefix for ExtFilePaths always adds "pk " in front of the name
+						fname = fname.substring(pk.length() + 1);
+
+					ExtFileUpdatev2 f = new ExtFileUpdatev2(getFileRoot(), pk, fname)
 										.oldUri(oldUriPk[0]);
 
 					f.subpaths(Arrays.copyOfRange(args, ixUri + 1, args.length - 1), cols, row);
 					Object[] nv = new Object[] { args[ixUri], f };
-					cols.put(args[ixUri], nv.length);
+					cols.put(args[ixUri], row.size());
 					row.add(nv);
 				}
 			}
 		}
-
-//		private String selectUri(ISemantext stx, Statement<?> stmt, Condit pk, IUser usr) throws SemanticException {
-//			AnResultset rs;
-//			try {
-//				rs = (AnResultset) stmt
-//						.transc()
-//						.select(target)
-//						.col(args[ixUri], "uri")
-//						.where(pk)
-//						.rs(stmt.transc().instancontxt(stx.connId(), usr))
-//						.rs(0);
-//				
-//				if (rs.total() > 1) {
-//					throw new SemanticException("Semantics handler, ExtFilev2, can only handling moving one file for each statement. Multiple records moving is not supported. Statement condition: %s",
-//							pk.sql(stx));
-//				}
-//				rs.beforeFirst().next();
-//				
-//				return rs.getString("uri");
-//			} catch (SQLException | TransException e) {
-//				e.printStackTrace();
-//				throw new SemanticException(e.getMessage());
-//			}
-//		}
 
 		/**
 		 * @param stx
@@ -1929,28 +1916,30 @@ public class DASemantics {
 		}
 
 		/**
-		 * Resolve root path for file saving, the reverse of
-		 * {@link ExtFileUpdatev2#sql(ISemantext)} -> {@link ExtFilePaths#decodeUriPath()}.
+		 * Resolve the file's path. Since 1.5.35 only dburi is used: the file isn't renamed with the record, so
+		 * the path can't be composed with the record's name, pname.
+		 *
+		 * @deprecated since 1.5.35, use semantic.transact's {@link ExtFilePaths#decodeUriPath(String)}.
 		 */
+		@Deprecated
 		public static String resolvUri(String conn, String docId, String dburi, String pname, SemanticTableMeta meta) {
-			ShExtFilev2 h2 = ((ShExtFilev2) DATranscxt.getHandler(conn, meta.tbl, smtype.extFilev2));
-		
-			return h2.getExtPaths(docId, pname)
-					.prefix(ExtFilePaths.relativeFolder(dburi, h2.getFileRoot()))
-					.decodeUriPath()
-					;	
+			return ExtFilePaths.decodeUriPath(dburi);
 		}
 
 		/**
 		 * Resolve uri's absolute ext-file path, without re-composing uri
 		 * with the ext-file path's rule.
 		 * 
+		 * <p>Resolving a uri is not the work of semantic.DA, but of semantic.transact, the virtual file system
+		 * in the future. See ISSUE overhaul-transact-da #1, #12 (semantic-jserv/issues/overhaul-transact-da.md).</p>
+		 * 
 		 * @param dburi
 		 * @return absolute path
+		 * @deprecated since 1.5.35, use semantic.transact's {@link ExtFilePaths#decodeUriPath(String)}, the same.
 		 */
+		@Deprecated
 		public static String resolvUri(String dburi) {
-			String root = Transcxt.cfgroot();
-			return ExtFilePaths.decodeUri(eq(root, ".") ? "" : root, dburi);
+			return ExtFilePaths.decodeUriPath(dburi);
 		}
 	}
 
@@ -2017,12 +2006,6 @@ public class DASemantics {
 		}
 	}
 
-	/**
-	 * TODO to be tested: multi-level offspring's checking is not be triggered. This is not essential to log changes?
-	 * 
-	 * @author odys-z@github.com
-	 *
-	 */
 	static class ShChkPCInsert extends SemanticHandler {
 		public ShChkPCInsert(Transcxt trxt, String tabl, String recId, String[] args) throws SemanticException {
 			super(trxt, smtype.checkSqlCountOnInsert, tabl, recId, args);

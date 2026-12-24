@@ -1338,6 +1338,9 @@ insert into b_logic_device  (remarks, deviceLogId, logicId, alarmId) values ('L2
 				.rs(0);
 			
 		rs.next();
+		// moved to the new folder, the file's name isn't changed with the resname
+		assertEquals(String.format("uploads/zsu.ua/Zelensky/2022-10/%s Sun Yet-sen.jpg", pid),
+				rs.getString(phm.uri));
 		String fp2 = EnvPath.decodeUri(rtroot, rs.getString(phm.uri));
 
 		assertFalse(f1.exists(), fp1);
